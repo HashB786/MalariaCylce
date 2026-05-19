@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Malaria Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #060102;
+            color: #f8fafc;
+            overflow: hidden;
+        }
+
+        #canvas-container {
+            background: #0a0205;
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .fever-active {
+            box-shadow: inset 0 0 150px 50px rgba(220, 20, 60, 0.6);
+            animation: pulseFever 2s infinite alternate;
+        }
+
+        @keyframes pulseFever {
+            0% {
+                opacity: 0.5;
+            }
+
+            100% {
+                opacity: 1;
+            }
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+
+<body class="flex h-screen w-screen">
+
+    <!-- LEFT SIDE: SIMULATION WORLD -->
+    <div class="relative flex-1 flex flex-col h-full border-r border-slate-700">
+
+        <!-- Scenario Selector -->
+        <div class="absolute top-4 left-4 right-4 z-20 flex justify-center space-x-4">
+            <button onclick="setScenario('untreated')" id="btn-untreated"
+                class="px-6 py-2 rounded-full font-bold transition-all bg-red-600 text-white shadow-[0_0_15px_rgba(220,38,38,0.5)]">
+                Path A: Untreated
+            </button>
+            <button onclick="setScenario('treated')" id="btn-treated"
+                class="px-6 py-2 rounded-full font-bold transition-all bg-slate-800 text-slate-300 hover:bg-slate-700">
+                Path B: Medical Treatment
+            </button>
+            <button onclick="setScenario('prevented')" id="btn-prevented"
+                class="px-6 py-2 rounded-full font-bold transition-all bg-slate-800 text-slate-300 hover:bg-slate-700">
+                Path C: Bed Net Prevention
+            </button>
+        </div>
+
+        <!-- Canvas Container -->
+        <div id="canvas-container" class="flex-1 relative w-full h-full overflow-hidden">
+            <canvas id="simCanvas" class="absolute inset-0 w-full h-full"></canvas>
+            <!-- Fever Vignette Overlay -->
+            <div id="feverOverlay"
+                class="absolute inset-0 pointer-events-none opacity-0 transition-opacity duration-1000 z-10"></div>
+        </div>
+
+        <!-- Bottom Control Bar -->
+        <div class="h-20 bg-slate-900 border-t border-slate-700 flex items-center px-6 z-20 space-x-4">
+
+            <button onclick="prevStage()"
+                class="w-10 h-10 flex items-center justify-center bg-slate-800 hover:bg-slate-700 rounded-full transition-colors text-slate-300"
+                title="Previous Stage">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+            </button>
+
+            <button id="playPauseBtn" onclick="togglePause()"
+                class="w-12 h-12 flex items-center justify-center bg-blue-600 hover:bg-blue-500 rounded-full transition-colors focus:outline-none focus:ring-4 focus:ring-blue-500/50 shadow-[0_0_10px_rgba(37,99,235,0.5)]">
+                <svg id="icon-pause" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="4" width="4" height="16"></rect>
+                    <rect x="14" y="4" width="4" height="16"></rect>
+                </svg>
+                <svg id="icon-play" class="hidden" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
+                    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+            </button>
+
+            <button onclick="nextStage()"
+                class="w-10 h-10 flex items-center justify-center bg-slate-800 hover:bg-slate-700 rounded-full transition-colors text-slate-300"
+                title="Next Stage">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+            </button>
+
+            <div class="w-px h-8 bg-slate-700 mx-2"></div>
+
+            <div class="flex-1 flex flex-col justify-center">
+                <div class="flex justify-between items-center mb-1.5">
+                    <select id="stageSelect" onchange="jumpToStage(this.value)"
+                        class="bg-slate-800 text-slate-200 text-sm font-semibold rounded-md border border-slate-600 px-2 py-1 focus:ring-blue-500 focus:border-blue-500 cursor-pointer hover:bg-slate-700 transition-colors max-w-[200px] truncate outline-none">
+                        <!-- Options populated by JS -->
+                    </select>
+
+                    <div id="timerDisplay"
+                        class="text-xs font-bold text-blue-400 bg-blue-900/30 px-3 py-1 rounded-full border border-blue-500/30 hidden">
+                        Auto-next in <span id="timerSeconds">5</span>s
+                    </div>
+                </div>
+                <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden flex">
+                    <div id="progressBar" class="bg-blue-500 h-2 rounded-full transition-all duration-300 relative">
+                        <div class="absolute top-0 left-0 w-full h-full overflow-hidden">
+                            <div class="w-full h-full bg-white/20 animate-[shimmer_1s_infinite] -translate-x-full"
+                                style="background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RIGHT SIDE: CLINICAL DASHBOARD -->
+    <div
+        class="w-96 bg-slate-900 flex flex-col h-full overflow-y-auto border-l border-slate-700 shadow-2xl z-30 relative">
+        <div class="p-6 border-b border-slate-800 bg-slate-800/50 text-center sticky top-0 z-10 backdrop-blur-md">
+            <h1 class="text-2xl font-bold text-white tracking-tight">Clinical Dashboard</h1>
+            <p class="text-slate-400 text-sm mt-1">Plasmodium falciparum Lifecycle</p>
+        </div>
+
+        <div class="p-6 border-b border-slate-800">
+            <h2 class="text-xs uppercase tracking-widest text-slate-500 font-bold mb-4 flex items-center">
+                <i data-lucide="activity" class="w-4 h-4 mr-2"></i> Patient Vitals
+            </h2>
+            <div class="grid grid-cols-2 gap-4">
+                <div class="bg-slate-800 p-4 rounded-xl relative overflow-hidden group border border-slate-700/50">
+                    <div class="absolute inset-0 bg-gradient-to-br from-red-500/10 to-transparent"></div>
+                    <p class="text-slate-400 text-xs uppercase mb-1">Temperature</p>
+                    <p id="ui-temp" class="text-3xl font-bold text-white tracking-tighter">37.0<span
+                            class="text-lg text-slate-500">°C</span></p>
+                </div>
+                <div class="bg-slate-800 p-4 rounded-xl relative overflow-hidden border border-slate-700/50">
+                    <div class="absolute inset-0 bg-gradient-to-br from-blue-500/10 to-transparent"></div>
+                    <p class="text-slate-400 text-xs uppercase mb-1">Status</p>
+                    <p id="ui-status" class="text-lg font-bold text-emerald-400 mt-1">Healthy</p>
+                </div>
+            </div>
+            <div class="mt-4 bg-slate-800/50 p-4 rounded-xl border border-slate-700">
+                <p class="text-slate-400 text-xs uppercase mb-1">Current Symptoms</p>
+                <p id="ui-symptoms" class="text-sm text-slate-200">None. The patient feels completely normal.</p>
+            </div>
+        </div>
+
+        <div class="p-6 border-b border-slate-800 flex-1">
+            <h2 class="text-xs uppercase tracking-widest text-slate-500 font-bold mb-4 flex items-center">
+                <i data-lucide="book-open" class="w-4 h-4 mr-2"></i> Current Stage
+            </h2>
+            <h3 id="ui-stage-title" class="text-xl font-bold text-white mb-2 leading-tight">1. Mosquito Bite</h3>
+            <p id="ui-stage-desc" class="text-slate-300 text-sm leading-relaxed mb-6">
+                An infected Anopheles mosquito bites the human.
+            </p>
+
+            <div class="bg-blue-900/20 border border-blue-500/30 p-4 rounded-xl relative">
+                <div class="absolute top-0 left-0 w-1 h-full bg-blue-500 rounded-l-xl"></div>
+                <h4 class="text-xs uppercase tracking-widest text-blue-400 font-bold mb-2 flex items-center">
+                    <i data-lucide="microscope" class="w-4 h-4 mr-2"></i> Science Fact
+                </h4>
+                <p id="ui-science-fact" class="text-sm text-blue-100/80 italic">
+                    Sporozoites are highly motile.
+                </p>
+            </div>
+        </div>
+
+        <div class="p-6 bg-slate-900">
+            <h2 class="text-xs uppercase tracking-widest text-slate-500 font-bold mb-4">Legend</h2>
+            <div class="space-y-3">
+                <div class="flex items-center">
+                    <div class="w-4 h-4 rounded bg-cyan-400 shadow-[0_0_8px_#22d3ee] mr-3"></div><span
+                        class="text-sm text-slate-300">Sporozoite (Liver seeker)</span>
+                </div>
+                <div class="flex items-center">
+                    <div class="w-4 h-4 rounded bg-yellow-400 shadow-[0_0_8px_#facc15] mr-3"></div><span
+                        class="text-sm text-slate-300">Merozoite (RBC invader)</span>
+                </div>
+                <div class="flex items-center">
+                    <div class="w-4 h-4 rounded-full border-2 border-purple-500 mr-3"></div><span
+                        class="text-sm text-slate-300">Ring Stage (Infected RBC)</span>
+                </div>
+                <div class="flex items-center">
+                    <div class="w-4 h-4 rounded bg-purple-500 shadow-[0_0_8px_#a855f7] mr-3"
+                        style="border-radius: 50% 0 50% 50%"></div><span class="text-sm text-slate-300">Gametocyte
+                        (Transmission)</span>
+                </div>
+                <div class="flex items-center">
+                    <div class="w-4 h-4 rounded-full bg-red-600 border border-red-400 mr-3"></div><span
+                        class="text-sm text-slate-300">Red Blood Cell</span>
+                </div>
+                <div class="flex items-center">
+                    <div class="w-4 h-4 rounded-full bg-white opacity-80 mr-3"></div><span
+                        class="text-sm text-slate-300">White Blood Cell (Macrophage)</span>
+                </div>
+                <div class="flex items-center">
+                    <div class="w-5 h-3 rounded-full bg-green-300 shadow-[0_0_8px_#4ade80] mr-2"></div><span
+                        class="text-sm text-slate-300">ACT Medicine</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // Canvas Setup
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = canvas.parentElement.clientWidth;
+            height = canvas.parentElement.clientHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Simulation State
+        let isPaused = false;
+        let isWaitingForNext = false;
+        let frameCount = 0;
+        let currentScenarioKey = 'untreated';
+        let currentStageIndex = 0;
+        let stageTimer = 0;
+        const STAGE_DURATION = 600;
+        let countdownValue = 5;
+
+        // Camera System
+        let camera = { x: 0, y: 0, zoom: 1.0, targetX: 0, targetY: 0, targetZoom: 1.0 };
+
+        // -------------------------------------------------------------
+        // NEW EXPLICIT BIOLOGICAL WORLD GEOMETRY
+        // -------------------------------------------------------------
+        const zWorld = {
+            // Tissue Layers (Y-coordinates)
+            epiY: 0,
+            epiH: 40,
+            dermisY: 40,
+            dermisH: 140,
+            subQY: 180, // Subcutaneous fat
+            subQH: 120,
+            muscleY: 300,
+
+            // Explicit Vessel Tubes
+            capillary: { x: -4000, y: 120, w: 8000, h: 36 }, // Horizontal tiny tube in dermis
+            venule: { x: 400, y: 156, w: 50, h: 264 },       // Vertical drop tube connecting capillary to main vessel
+            mainVessel: { x: -4000, y: 420, w: 8000, h: 160 },// Massive deep vein
+
+            liverBranch: { x: 1200, y: 580, w: 100, h: 400 },
+            liver: { x: 1250, y: 1100, r: 400 }
+        };
+
+        // Environment Data Caches
+        let fatCells = [];
+        let collagenFibers = [];
+        let epiCells = [];
+
+        // Entities Arrays
+        let parasites = [];
+        let rbcs = [];
+        let wbcs = [];
+        let backgroundBokeh = [];
+        let plasmaParticles = [];
+        let medicineParticles = [];
+
+        let patient = { temp: 37.0, status: 'Healthy', symptoms: 'None.' };
+
+        // -------------------------------------------------------------
+        // CLASSES
+        // -------------------------------------------------------------
+
+        class MedicineParticle {
+            constructor(x, y) {
+                this.x = x; this.y = y; this.active = true;
+                this.vx = 4 + Math.random() * 3;
+                this.vy = (Math.random() - 0.5);
+            }
+            update() {
+                if (!this.active) return;
+                this.x += this.vx;
+                this.y += this.vy + Math.cos(frameCount * 0.05 + this.x) * 0.5;
+                if (this.x > camera.x + width + 400) this.active = false;
+            }
+            draw(ctx) {
+                if (!this.active) return;
+                ctx.save(); ctx.translate(this.x, this.y);
+                ctx.shadowBlur = 10; ctx.shadowColor = '#4ade80';
+                ctx.fillStyle = '#bbf7d0';
+                ctx.beginPath();
+                ctx.arc(-4, 0, 3, Math.PI / 2, Math.PI * 1.5);
+                ctx.arc(4, 0, 3, Math.PI * 1.5, Math.PI / 2);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#22c55e';
+                ctx.fillRect(-1, -3, 2, 6);
+                ctx.restore();
+            }
+        }
+
+        class Parasite {
+            constructor(type, x, y) {
+                this.type = type;
+                this.x = x;
+                this.y = y;
+                this.active = true;
+                this.vx = (Math.random() - 0.5);
+                this.vy = (Math.random() - 0.5);
+                this.history = [];
+
+                // Waypoints map precisely to the physical tube geometries!
+                this.waypoints = [
+                    { x: zWorld.venule.x + zWorld.venule.w / 2, y: zWorld.capillary.y + zWorld.capillary.h / 2 }, // Go right to venule top
+                    { x: zWorld.venule.x + zWorld.venule.w / 2, y: zWorld.mainVessel.y + 40 }, // Go down venule into main vessel
+                    { x: zWorld.liverBranch.x + 50, y: zWorld.mainVessel.y + 40 }, // Go right to liver branch
+                    { x: zWorld.liverBranch.x + 50, y: zWorld.liver.y }, // Go down to liver
+                    { x: zWorld.liver.x, y: zWorld.liver.y }
+                ];
+                this.currentWaypoint = 0;
+
+                if (type === 'sporozoite') {
+                    this.speed = 3.5;
+                    this.wobbleOffset = Math.random() * Math.PI;
+                } else if (type === 'merozoite') {
+                    this.speed = 3.5;
+                } else if (type === 'gametocyte') {
+                    this.speed = 1.0;
+                    this.angle = Math.random() * Math.PI * 2;
+                }
+            }
+
+            update() {
+                if (!this.active) return;
+
+                this.history.unshift({ x: this.x, y: this.y });
+                if (this.history.length > (this.type === 'sporozoite' ? 12 : 5)) this.history.pop();
+
+                if (this.type === 'sporozoite') {
+                    if (currentStageIndex === 0) {
+                        // Injection logic: mosquito drops them exactly into capillary. They wriggle locally.
+                        this.x += this.vx * 0.5;
+                        this.y += this.vy * 0.5;
+                        // Keep bounded in injection zone
+                        if (this.x < 130) this.vx = Math.abs(this.vx);
+                        if (this.x > 170) this.vx = -Math.abs(this.vx);
+                        if (this.y < zWorld.capillary.y + 5) this.vy = Math.abs(this.vy);
+                        if (this.y > zWorld.capillary.y + zWorld.capillary.h - 5) this.vy = -Math.abs(this.vy);
+
+                    } else if (currentStageIndex === 1) {
+                        // Routing strictly along the tubes
+                        if (this.currentWaypoint < this.waypoints.length) {
+                            let target = this.waypoints[this.currentWaypoint];
+                            let dx = target.x - this.x;
+                            let dy = target.y - this.y;
+                            let dist = Math.sqrt(dx * dx + dy * dy);
+
+                            if (dist < 15) {
+                                this.currentWaypoint++;
+                            } else {
+                                this.vx = (dx / dist) * this.speed;
+                                this.vy = (dy / dist) * this.speed;
+                                this.x += this.vx;
+                                // Add wobble perpendicular to movement
+                                let perpX = -this.vy;
+                                let perpY = this.vx;
+                                let mag = Math.sqrt(perpX * perpX + perpY * perpY) || 1;
+                                this.y += this.vy + (perpY / mag) * Math.sin(frameCount * 0.1 + this.wobbleOffset) * 2;
+                                this.x += (perpX / mag) * Math.sin(frameCount * 0.1 + this.wobbleOffset) * 2;
+                            }
+                        } else {
+                            this.x += Math.sin(frameCount * 0.1 + this.wobbleOffset);
+                            this.y += Math.cos(frameCount * 0.1 + this.wobbleOffset);
+                        }
+                    }
+                } else if (this.type === 'merozoite') {
+                    this.x += this.vx * this.speed;
+                    this.y += this.vy * this.speed + 0.5;
+                    this.vx *= 0.98;
+                    this.vy *= 0.98;
+                    this.y = Math.min(this.y, zWorld.mainVessel.y + zWorld.mainVessel.h - 10);
+                } else if (this.type === 'gametocyte') {
+                    this.x += this.vx + 2;
+                    this.y += Math.sin(frameCount * 0.05 + this.x) * 0.5;
+                    if (this.x > camera.x + width) this.x = camera.x - width / 2;
+                }
+            }
+
+            draw(ctx) {
+                if (!this.active) return;
+
+                if (this.type === 'sporozoite' && this.history.length > 1) {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y);
+                    for (let i = 1; i < this.history.length; i++) {
+                        ctx.lineTo(this.history[i].x, this.history[i].y);
+                    }
+                    ctx.strokeStyle = 'rgba(103, 232, 249, 0.5)';
+                    ctx.lineWidth = 2.5;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.shadowBlur = 8;
+                    ctx.shadowColor = '#67e8f9';
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                if (this.type === 'sporozoite') {
+                    let angle = (this.vx !== 0 || this.vy !== 0) ? Math.atan2(this.vy, this.vx) : Math.PI / 2;
+                    ctx.rotate(angle);
+
+                    ctx.shadowBlur = 10; ctx.shadowColor = '#67e8f9';
+                    ctx.fillStyle = '#cffafe';
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, 10, 2, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#0891b2';
+                    ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, Math.PI * 2); ctx.fill();
+
+                } else if (this.type === 'merozoite') {
+                    ctx.shadowBlur = 8; ctx.shadowColor = '#fde047';
+                    ctx.fillStyle = '#fef08a';
+                    ctx.beginPath();
+                    ctx.moveTo(4, 0); ctx.quadraticCurveTo(-2, 3, -4, 0); ctx.quadraticCurveTo(-2, -3, 4, 0);
+                    ctx.fill();
+                } else if (this.type === 'gametocyte') {
+                    ctx.rotate(this.angle);
+                    ctx.shadowBlur = 15; ctx.shadowColor = '#a855f7';
+                    ctx.fillStyle = '#d8b4fe';
+                    ctx.beginPath();
+                    ctx.moveTo(-15, 0);
+                    ctx.quadraticCurveTo(0, -10, 15, 0);
+                    ctx.quadraticCurveTo(0, -2, -15, 0);
+                    ctx.fill();
+                    ctx.fillStyle = '#7e22ce';
+                    ctx.beginPath(); ctx.arc(0, -4, 2, 0, Math.PI * 2); ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+
+        class RedBloodCell {
+            constructor(vesselKey, x, y) {
+                this.vessel = vesselKey; // 'main', 'capillary', or 'venule'
+                this.x = x;
+                this.y = y;
+                this.r = vesselKey === 'capillary' ? 8 : 12; // Smaller to fit in capillary
+                this.state = 'healthy';
+                this.speed = (vesselKey === 'main') ? 2 + Math.random() : 1.0 + Math.random() * 0.5;
+                this.rotation = Math.random() * Math.PI;
+                this.rotSpeed = (Math.random() - 0.5) * 0.05;
+                this.infectionProgress = 0;
+            }
+
+            update() {
+                if (this.state === 'dead') return;
+
+                // Pathing logic based on vessel type
+                if (this.vessel === 'main') {
+                    this.x += this.speed;
+                    this.y += Math.sin(frameCount * 0.02 + this.x * 0.01) * 0.5;
+                    if (this.x > camera.x + width + 200) this.x = camera.x - width / 2 - 200;
+                    if (this.x < camera.x - width - 200) this.x = camera.x + width / 2 + 200;
+                } else if (this.vessel === 'capillary') {
+                    this.x += this.speed;
+                    // If reaches venule drop point, switch to venule
+                    if (this.x > zWorld.venule.x + 10 && this.x < zWorld.venule.x + zWorld.venule.w - 10) {
+                        if (Math.random() > 0.3) { // 70% chance to drop down
+                            this.vessel = 'venule';
+                        }
+                    }
+                    if (this.x > camera.x + width) this.x = camera.x - width / 2; // Loop
+                } else if (this.vessel === 'venule') {
+                    this.y += this.speed;
+                    this.x += Math.sin(frameCount * 0.05 + this.y) * 0.5;
+                    // Switch to main vessel when reached bottom
+                    if (this.y > zWorld.mainVessel.y + 40) {
+                        this.vessel = 'main';
+                        this.r = 12; // Expand back to normal size
+                        this.speed = 2 + Math.random();
+                    }
+                }
+
+                this.rotation += this.rotSpeed;
+
+                // Infection logic
+                if (this.state === 'infected') {
+                    if (!isWaitingForNext) this.infectionProgress += 0.002;
+
+                    if (currentScenarioKey === 'untreated' && currentStageIndex >= 5 && this.infectionProgress > 0.5) {
+                        this.state = 'sticky';
+                    }
+                    if (this.infectionProgress >= 1.0) {
+                        this.state = 'dead';
+                        if (Math.abs(this.x - camera.x) < width / camera.zoom) {
+                            for (let i = 0; i < 8; i++) parasites.push(new Parasite('merozoite', this.x, this.y));
+                        }
+                    }
+                } else if (this.state === 'sticky') {
+                    this.speed = 0.2;
+                    if (this.y < zWorld.mainVessel.y + 30) this.y++;
+                    if (this.y > zWorld.mainVessel.y + zWorld.mainVessel.h - 30) this.y--;
+                } else if (this.state === 'healing') {
+                    if (!isWaitingForNext) this.infectionProgress -= 0.005;
+                    if (this.infectionProgress <= 0) {
+                        this.state = 'healthy';
+                        this.infectionProgress = 0;
+                    }
+                }
+            }
+
+            draw(ctx) {
+                if (this.state === 'dead') return;
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                // Squish slightly if in capillary to look like they are squeezing through
+                if (this.vessel === 'capillary' || this.vessel === 'venule') {
+                    let squishAngle = this.vessel === 'capillary' ? 0 : Math.PI / 2;
+                    ctx.rotate(squishAngle);
+                    ctx.scale(1.2, 0.8);
+                } else {
+                    ctx.rotate(this.rotation);
+                }
+
+                let grad = ctx.createRadialGradient(-this.r * 0.2, -this.r * 0.2, 0, 0, 0, this.r);
+
+                if (this.state === 'healthy') {
+                    grad.addColorStop(0, 'rgba(255, 130, 150, 0.95)');
+                    grad.addColorStop(0.3, 'rgba(225, 29, 72, 0.85)');
+                    grad.addColorStop(0.7, 'rgba(159, 18, 57, 0.95)');
+                    grad.addColorStop(1, 'rgba(100, 5, 20, 1)');
+                } else if (this.state === 'sticky') {
+                    grad.addColorStop(0, 'rgba(180, 20, 40, 0.9)');
+                    grad.addColorStop(0.5, 'rgba(110, 10, 20, 0.95)');
+                    grad.addColorStop(1, 'rgba(40, 0, 5, 1)');
+                } else if (this.state === 'infected') {
+                    grad.addColorStop(0, 'rgba(230, 160, 170, 0.9)');
+                    grad.addColorStop(0.5, 'rgba(180, 80, 100, 0.9)');
+                    grad.addColorStop(1, 'rgba(100, 20, 40, 1)');
+                } else if (this.state === 'healing') {
+                    let mix = this.infectionProgress;
+                    grad.addColorStop(0, `rgba(${255 - mix * 25}, ${130 + mix * 30}, ${150 + mix * 20}, 0.95)`);
+                    grad.addColorStop(0.3, `rgba(${225 - mix * 45}, ${29 + mix * 51}, ${72 + mix * 28}, 0.85)`);
+                    grad.addColorStop(0.7, `rgba(${159 - mix * 59}, ${18 + mix * 2}, ${57 - mix * 17}, 0.95)`);
+                    grad.addColorStop(1, 'rgba(100, 5, 20, 1)');
+                }
+
+                ctx.beginPath(); ctx.arc(0, 0, this.r, 0, Math.PI * 2);
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                if (this.state === 'infected' || this.state === 'sticky' || this.state === 'healing') {
+                    let ringSize = this.r * (0.3 + this.infectionProgress * 0.4);
+
+                    if (ringSize > 0) {
+                        ctx.beginPath(); ctx.arc(0, 0, ringSize, 0, Math.PI * 2);
+                        ctx.strokeStyle = this.state === 'healing' ? `rgba(168, 85, 247, ${this.infectionProgress})` : 'rgba(168, 85, 247, 0.8)';
+                        ctx.lineWidth = 1.5; ctx.stroke();
+
+                        ctx.beginPath(); ctx.arc(ringSize, 0, 2, 0, Math.PI * 2);
+                        ctx.fillStyle = this.state === 'healing' ? `rgba(147, 51, 234, ${this.infectionProgress})` : '#9333ea';
+                        ctx.fill();
+                    }
+
+                    if (this.state === 'sticky') {
+                        ctx.fillStyle = '#fef08a';
+                        for (let k = 0; k < 6; k++) {
+                            let a = (Math.PI / 3) * k;
+                            ctx.beginPath(); ctx.arc(Math.cos(a) * this.r, Math.sin(a) * this.r, 1.5, 0, Math.PI * 2); ctx.fill();
+                        }
+                    }
+                }
+                ctx.restore();
+            }
+        }
+
+        class WhiteBloodCell {
+            constructor(x, y) {
+                this.x = x; this.y = y; this.r = 18;
+                this.speed = 0.8;
+                this.morphOffset = Math.random() * 100;
+            }
+            update() {
+                this.x += this.speed;
+                if (this.x > camera.x + width + 200) this.x = camera.x - width / 2 - 200;
+            }
+            draw(ctx) {
+                ctx.save(); ctx.translate(this.x, this.y);
+
+                ctx.beginPath();
+                for (let i = 0; i < 8; i++) {
+                    let angle = (Math.PI / 4) * i;
+                    let rad = this.r + Math.sin(frameCount * 0.05 + this.morphOffset + i) * 3;
+                    let px = Math.cos(angle) * rad;
+                    let py = Math.sin(angle) * rad;
+                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+
+                ctx.fillStyle = 'rgba(241, 245, 249, 0.6)';
+                ctx.shadowBlur = 15; ctx.shadowColor = 'rgba(255,255,255,0.4)';
+                ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(203, 213, 225, 0.8)'; ctx.stroke();
+
+                ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(88, 28, 135, 0.8)';
+                ctx.beginPath(); ctx.arc(-5, -2, 4, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(4, 3, 5, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(0, 5, 4, 0, Math.PI * 2); ctx.fill();
+
+                ctx.restore();
+            }
+        }
+
+        // -------------------------------------------------------------
+        // ENVIRONMENT GENERATION
+        // -------------------------------------------------------------
+
+        function generateTissueData() {
+            // Pre-calculate positions for static tissue background to optimize rendering
+            fatCells = [];
+            for (let i = -2000; i < 2000; i += 40) {
+                for (let j = zWorld.subQY; j < zWorld.subQY + zWorld.subQH; j += 30) {
+                    fatCells.push({
+                        x: i + (Math.random() * 20 - 10), y: j + (Math.random() * 15 - 7.5),
+                        r: 15 + Math.random() * 10,
+                        colR: 240 + Math.random() * 15, colG: 200 + Math.random() * 30, colB: 50 + Math.random() * 20
+                    });
+                }
+            }
+
+            collagenFibers = [];
+            for (let i = -2000; i < 2000; i += 100) {
+                collagenFibers.push({
+                    x: i, y: zWorld.dermisY + 20 + Math.random() * (zWorld.dermisH - 40),
+                    len: 50 + Math.random() * 150, amp: 5 + Math.random() * 10
+                });
+            }
+
+            epiCells = [];
+            for (let i = -2000; i < 2000; i += 30) {
+                epiCells.push({ x: i, y: 15 + Math.random() * 15, w: 25 + Math.random() * 10, h: 10 + Math.random() * 5 });
+            }
+        }
+
+        function initSimulation() {
+            parasites = []; rbcs = []; wbcs = []; medicineParticles = [];
+
+            generateTissueData();
+
+            backgroundBokeh = [];
+            for (let i = 0; i < 40; i++) {
+                backgroundBokeh.push({
+                    x: Math.random() * 8000 - 4000, y: Math.random() * 3000 - 1000,
+                    r: 20 + Math.random() * 100,
+                    color: `rgba(220, 20, 60, ${0.01 + Math.random() * 0.03})`,
+                    speed: 0.05 + Math.random() * 0.2
+                });
+            }
+
+            plasmaParticles = [];
+            for (let i = 0; i < 150; i++) {
+                plasmaParticles.push({
+                    x: Math.random() * 8000 - 4000, y: Math.random() * 3000 - 1000,
+                    s: Math.random() * 3, a: Math.random() * 0.5
+                });
+            }
+
+            // Populate Main Vessel
+            for (let i = 0; i < 180; i++) rbcs.push(new RedBloodCell('main', Math.random() * zWorld.mainVessel.w + zWorld.mainVessel.x, zWorld.mainVessel.y + 20 + Math.random() * (zWorld.mainVessel.h - 40)));
+            // Populate Capillary
+            for (let i = 0; i < 40; i++) rbcs.push(new RedBloodCell('capillary', Math.random() * zWorld.capillary.w + zWorld.capillary.x, zWorld.capillary.y + 5 + Math.random() * (zWorld.capillary.h - 10)));
+            // Populate Venule
+            for (let i = 0; i < 5; i++) rbcs.push(new RedBloodCell('venule', zWorld.venule.x + 10 + Math.random() * (zWorld.venule.w - 20), zWorld.venule.y + Math.random() * (zWorld.venule.h)));
+
+            for (let i = 0; i < 15; i++) wbcs.push(new WhiteBloodCell(Math.random() * zWorld.mainVessel.w + zWorld.mainVessel.x, zWorld.mainVessel.y + 30 + Math.random() * (zWorld.mainVessel.h - 60)));
+        }
+
+        function drawLabel(text, pointerX, pointerY, textX, textY) {
+            ctx.save();
+            ctx.beginPath(); ctx.arc(pointerX, pointerY, 4, 0, Math.PI * 2);
+            ctx.fillStyle = '#38bdf8'; ctx.shadowBlur = 10; ctx.shadowColor = '#38bdf8'; ctx.fill();
+
+            ctx.shadowBlur = 0;
+            ctx.beginPath(); ctx.moveTo(pointerX, pointerY);
+            ctx.lineTo(textX - 10, textY + 5); ctx.lineTo(textX + 150, textY + 5);
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+            // Label box for readability
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+            ctx.fillRect(textX - 5, textY - 15, ctx.measureText(text).width + 10, 22);
+
+            ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 14px "Inter"'; ctx.textAlign = 'left';
+            ctx.fillText(text, textX, textY);
+            ctx.restore();
+        }
+
+        function drawEndothelialCells(pathFunc, isTop) {
+            // Draws bumpy purple nuclei along a path to simulate a living blood vessel wall
+            ctx.save();
+            ctx.fillStyle = 'rgba(100, 30, 80, 0.6)';
+            ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(200, 100, 150, 0.3)';
+            pathFunc();
+            ctx.restore();
+        }
+
+        function drawWorldBackground() {
+            let vStartX = Math.max(-4000, camera.x - width);
+            let vEndX = Math.min(4000, camera.x + width);
+
+            // 1. Deepest Background (Muscle/Connective deep tissue)
+            let deepBg = ctx.createLinearGradient(0, zWorld.muscleY, 0, zWorld.muscleY + 600);
+            deepBg.addColorStop(0, '#3f0a18'); // Deep red
+            deepBg.addColorStop(1, '#0a0103'); // Near black
+            ctx.fillStyle = deepBg;
+            ctx.fillRect(camera.x - width * 2, zWorld.muscleY, width * 4, height * 4);
+
+            // 2. Subcutaneous Fat Layer (Adipocytes)
+            ctx.fillStyle = '#1e080b';
+            ctx.fillRect(camera.x - width * 2, zWorld.subQY, width * 4, zWorld.subQH);
+            fatCells.forEach(f => {
+                if (f.x > vStartX - 50 && f.x < vEndX + 50) {
+                    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+                    let grad = ctx.createRadialGradient(f.x - f.r * 0.2, f.y - f.r * 0.2, 0, f.x, f.y, f.r);
+                    grad.addColorStop(0, `rgba(${f.colR}, ${f.colG}, ${f.colB}, 0.8)`);
+                    grad.addColorStop(1, `rgba(${f.colR - 50}, ${f.colG - 60}, ${f.colB - 30}, 0.2)`);
+                    ctx.fillStyle = grad; ctx.fill();
+                    ctx.strokeStyle = 'rgba(250, 200, 100, 0.1)'; ctx.lineWidth = 1; ctx.stroke();
+                }
+            });
+
+            // 3. Dermis Layer (Collagen & Fibroblasts)
+            let dermisGrad = ctx.createLinearGradient(0, zWorld.dermisY, 0, zWorld.subQY);
+            dermisGrad.addColorStop(0, '#f43f5e'); // Rose
+            dermisGrad.addColorStop(1, '#881337'); // Dark rose
+            ctx.fillStyle = dermisGrad;
+            ctx.fillRect(camera.x - width * 2, zWorld.dermisY, width * 4, zWorld.dermisH);
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.lineWidth = 2;
+            collagenFibers.forEach(c => {
+                if (c.x > vStartX - 150 && c.x < vEndX + 50) {
+                    ctx.beginPath(); ctx.moveTo(c.x, c.y);
+                    ctx.quadraticCurveTo(c.x + c.len / 2, c.y - c.amp, c.x + c.len, c.y + c.amp);
+                    ctx.stroke();
+                }
+            });
+
+            // 4. Epidermis (Squamous Cells)
+            ctx.fillStyle = '#fda4af';
+            ctx.fillRect(camera.x - width * 2, zWorld.epiY, width * 4, zWorld.epiH);
+            ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 1;
+            epiCells.forEach(e => {
+                if (e.x > vStartX - 50 && e.x < vEndX + 50) {
+                    ctx.beginPath(); ctx.ellipse(e.x, e.y, e.w, e.h, 0, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(254, 205, 211, 0.6)'; ctx.fill(); ctx.stroke();
+                    // Nucleus
+                    ctx.fillStyle = 'rgba(159, 18, 57, 0.4)';
+                    ctx.beginPath(); ctx.arc(e.x, e.y, 2, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+            // Top wavy skin surface
+            ctx.beginPath(); ctx.moveTo(vStartX, zWorld.epiY);
+            for (let i = vStartX; i <= vEndX; i += 30) { ctx.quadraticCurveTo(i + 15, -15 + Math.sin(i * 0.2) * 8, i + 30, zWorld.epiY); }
+            ctx.fillStyle = 'rgba(255, 228, 230, 0.9)'; ctx.fill();
+
+            // -------------------------------------------------------------
+            // DRAWING THE BLOOD VESSEL TUBES
+            // -------------------------------------------------------------
+            ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+            const wallColor = 'rgba(159, 18, 57, 0.8)';
+            const lumenColor = 'rgba(30, 2, 8, 0.85)';
+            const glowColor = 'rgba(225, 29, 72, 0.3)';
+
+            // --- A. MAIN DEEP VEIN ---
+            ctx.shadowBlur = 30; ctx.shadowColor = glowColor;
+            ctx.fillStyle = lumenColor;
+            ctx.strokeStyle = wallColor;
+            ctx.lineWidth = 8;
+
+            ctx.beginPath(); ctx.moveTo(vStartX, zWorld.mainVessel.y);
+            for (let i = vStartX; i <= vEndX; i += 80) {
+                // Skip drawing top wall where Venule connects
+                if (i > zWorld.venule.x - 80 && i < zWorld.venule.x + zWorld.venule.w) {
+                    ctx.lineTo(i + 80, zWorld.mainVessel.y);
+                } else {
+                    ctx.quadraticCurveTo(i + 40, zWorld.mainVessel.y + 15 + Math.sin(i * 0.05) * 10, i + 80, zWorld.mainVessel.y);
+                }
+            }
+            ctx.lineTo(vEndX, zWorld.mainVessel.y + zWorld.mainVessel.h);
+            for (let i = vEndX; i >= vStartX; i -= 80) {
+                ctx.quadraticCurveTo(i - 40, zWorld.mainVessel.y + zWorld.mainVessel.h - 15 - Math.sin(i * 0.05) * 10, i - 80, zWorld.mainVessel.y + zWorld.mainVessel.h);
+            }
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+
+            // Draw Endothelial nuclei for main vessel
+            for (let i = vStartX; i <= vEndX; i += 100) {
+                if (i < zWorld.venule.x - 20 || i > zWorld.venule.x + zWorld.venule.w + 20) {
+                    ctx.fillStyle = 'rgba(100, 20, 60, 0.7)';
+                    ctx.beginPath(); ctx.ellipse(i + 40, zWorld.mainVessel.y + 5 + Math.sin(i * 0.05) * 10, 8, 3, Math.random() * 0.2, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.ellipse(i - 40, zWorld.mainVessel.y + zWorld.mainVessel.h - 5 - Math.sin((i - 80) * 0.05) * 10, 8, 3, Math.random() * 0.2, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+
+            // --- B. DERMAL CAPILLARY TUBE ---
+            ctx.shadowBlur = 10; ctx.shadowColor = glowColor;
+            ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(vStartX, zWorld.capillary.y);
+            for (let i = vStartX; i <= vEndX; i += 40) {
+                if (i > zWorld.venule.x - 40 && i < zWorld.venule.x + zWorld.venule.w) {
+                    ctx.lineTo(i + 40, zWorld.capillary.y);
+                } else {
+                    ctx.quadraticCurveTo(i + 20, zWorld.capillary.y - 5 + Math.sin(i * 0.1) * 5, i + 40, zWorld.capillary.y);
+                }
+            }
+            ctx.lineTo(vEndX, zWorld.capillary.y + zWorld.capillary.h);
+            for (let i = vEndX; i >= vStartX; i -= 40) {
+                // Gap for venule connection bottom
+                if (i > zWorld.venule.x && i < zWorld.venule.x + zWorld.venule.w + 40) {
+                    ctx.lineTo(i - 40, zWorld.capillary.y + zWorld.capillary.h);
+                } else {
+                    ctx.quadraticCurveTo(i - 20, zWorld.capillary.y + zWorld.capillary.h + 5 - Math.sin(i * 0.1) * 5, i - 40, zWorld.capillary.y + zWorld.capillary.h);
+                }
+            }
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+
+            // --- C. VERTICAL VENULE TUBE (Connection) ---
+            ctx.beginPath();
+            ctx.moveTo(zWorld.venule.x, zWorld.capillary.y + zWorld.capillary.h); // Top left
+            ctx.lineTo(zWorld.venule.x, zWorld.mainVessel.y); // Bottom left
+            ctx.lineTo(zWorld.venule.x + zWorld.venule.w, zWorld.mainVessel.y); // Bottom right
+            ctx.lineTo(zWorld.venule.x + zWorld.venule.w, zWorld.capillary.y + zWorld.capillary.h); // Top right
+            // We don't closepath to avoid drawing lines over the connection holes
+            ctx.fill();
+            // Draw only the side walls
+            ctx.beginPath(); ctx.moveTo(zWorld.venule.x, zWorld.capillary.y + zWorld.capillary.h); ctx.lineTo(zWorld.venule.x, zWorld.mainVessel.y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(zWorld.venule.x + zWorld.venule.w, zWorld.capillary.y + zWorld.capillary.h); ctx.lineTo(zWorld.venule.x + zWorld.venule.w, zWorld.mainVessel.y); ctx.stroke();
+
+            // Tube interior shading for 3D effect
+            let tubeShade = ctx.createLinearGradient(0, zWorld.capillary.y, 0, zWorld.capillary.y + zWorld.capillary.h);
+            tubeShade.addColorStop(0, 'rgba(0,0,0,0.6)'); tubeShade.addColorStop(0.5, 'rgba(0,0,0,0)'); tubeShade.addColorStop(1, 'rgba(0,0,0,0.6)');
+            ctx.fillStyle = tubeShade; ctx.fillRect(vStartX, zWorld.capillary.y, vEndX - vStartX, zWorld.capillary.h);
+
+            let venShade = ctx.createLinearGradient(zWorld.venule.x, 0, zWorld.venule.x + zWorld.venule.w, 0);
+            venShade.addColorStop(0, 'rgba(0,0,0,0.6)'); venShade.addColorStop(0.5, 'rgba(0,0,0,0)'); venShade.addColorStop(1, 'rgba(0,0,0,0.6)');
+            ctx.fillStyle = venShade; ctx.fillRect(zWorld.venule.x, zWorld.capillary.y + zWorld.capillary.h, zWorld.venule.w, zWorld.venule.h);
+
+            ctx.shadowBlur = 0;
+
+            // Liver Branch (unchanged)
+            ctx.lineWidth = zWorld.liverBranch.w; ctx.strokeStyle = lumenColor;
+            ctx.beginPath(); ctx.moveTo(zWorld.liverBranch.x + zWorld.liverBranch.w / 2, zWorld.mainVessel.y + zWorld.mainVessel.h / 2);
+            ctx.quadraticCurveTo(zWorld.liverBranch.x + zWorld.liverBranch.w / 2, zWorld.mainVessel.y, zWorld.liverBranch.x + zWorld.liverBranch.w / 2, zWorld.liver.y);
+            ctx.stroke();
+
+            // LABELS (Updated to point to specific structures)
+            drawLabel("DERMIS (Connective Tissue)", camera.x, zWorld.dermisY + 50, camera.x + 80, zWorld.dermisY + 30);
+            drawLabel("DERMAL CAPILLARY TUBE", camera.x + 50, zWorld.capillary.y + 18, camera.x + 100, zWorld.capillary.y - 25);
+            drawLabel("SUBCUTANEOUS FAT", camera.x - 50, zWorld.subQY + 60, camera.x + 80, zWorld.subQY + 80);
+            drawLabel("MAIN PERIPHERAL VEIN", camera.x + 100, zWorld.mainVessel.y + 80, camera.x + 180, zWorld.mainVessel.y - 10);
+
+            if (camera.x > 0 && camera.x < 1000) {
+                drawLabel("VENULE (Connecting Blood Vessel)", zWorld.venule.x + 25, zWorld.venule.y + 100, zWorld.venule.x + 100, zWorld.venule.y + 120);
+            }
+
+            ctx.restore();
+
+            // Liver Rendering
+            ctx.save(); ctx.translate(zWorld.liver.x, zWorld.liver.y);
+            let liverScale = ((currentScenarioKey === 'untreated' || currentScenarioKey === 'treated') && currentStageIndex === 2) ? 1 + Math.sin(frameCount * 0.05) * 0.03 : 1;
+            ctx.scale(liverScale, liverScale);
+
+            ctx.beginPath(); ctx.arc(0, 0, zWorld.liver.r + 15, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(69, 26, 3, 0.9)'; ctx.fill();
+            ctx.shadowBlur = 30; ctx.shadowColor = 'rgba(217, 119, 6, 0.3)';
+
+            const hexSize = zWorld.liver.r * 0.12;
+            for (let q = -5; q <= 5; q++) {
+                for (let r = -5; r <= 5; r++) {
+                    if (Math.abs(q + r) <= 5) {
+                        let hx = hexSize * Math.sqrt(3) * (q + r / 2);
+                        let hy = hexSize * 3 / 2 * r;
+                        hx += Math.sin(q * 2) * 3; hy += Math.cos(r * 2) * 3;
+
+                        ctx.beginPath();
+                        for (let i = 0; i < 6; i++) {
+                            let angle = (Math.PI / 3) * i + Math.PI / 6;
+                            let px = hx + hexSize * 0.9 * Math.cos(angle);
+                            let py = hy + hexSize * 0.9 * Math.sin(angle);
+                            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                        }
+                        ctx.closePath();
+
+                        if (currentStageIndex === 3 && Math.abs(q) < 2 && Math.abs(r) < 2) {
+                            ctx.fillStyle = 'rgba(250, 204, 21, 0.6)';
+                            ctx.strokeStyle = '#eab308';
+                            ctx.shadowBlur = 15; ctx.shadowColor = '#facc15';
+                        } else {
+                            let grad = ctx.createRadialGradient(hx - hexSize * 0.3, hy - hexSize * 0.3, 0, hx, hy, hexSize * 1.2);
+                            let rCol = 180 + Math.sin(q * 10 + frameCount * 0.01) * 20;
+                            let gCol = 80 + Math.cos(r * 10 + frameCount * 0.01) * 15;
+                            grad.addColorStop(0, `rgba(${rCol}, ${gCol + 20}, 20, 0.95)`);
+                            grad.addColorStop(1, `rgba(${rCol - 90}, ${gCol - 40}, 5, 0.95)`);
+                            ctx.fillStyle = grad;
+                            ctx.strokeStyle = `rgba(${rCol - 20}, ${gCol}, 30, 0.6)`;
+                            ctx.shadowBlur = 0;
+                        }
+                        ctx.lineWidth = 3; ctx.fill(); ctx.stroke();
+
+                        ctx.fillStyle = 'rgba(60, 10, 20, 0.8)';
+                        ctx.beginPath(); ctx.arc(hx + Math.sin(q) * 4, hy + Math.cos(r) * 4, hexSize * 0.25, 0, Math.PI * 2); ctx.fill();
+                    }
+                }
+            }
+            ctx.shadowBlur = 0;
+            drawLabel("LIVER LOBULE (HEPATOCYTES)", 0, -zWorld.liver.r - 20, 80, -zWorld.liver.r - 60);
+            ctx.restore();
+
+            // Prevention Net
+            if (currentScenarioKey === 'prevented') {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+                ctx.lineWidth = 2;
+                let nx = camera.x - 400;
+                for (let i = 0; i < 1600; i += 20) {
+                    ctx.beginPath(); ctx.moveTo(nx + i, -300); ctx.lineTo(nx + i, 50); ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(nx, i - 300); ctx.lineTo(nx + 1600, i - 300); ctx.stroke();
+                }
+                ctx.fillStyle = 'rgba(59, 130, 246, 0.2)';
+                ctx.fillRect(nx, -300, 1600, 350);
+
+                if (currentStageIndex >= 1) {
+                    ctx.fillStyle = 'rgba(134, 239, 172, 0.1)';
+                    ctx.fillRect(nx, -150, 1600, 200);
+                    ctx.fillStyle = '#86efac';
+                    for (let i = 0; i < 40; i++) {
+                        ctx.beginPath();
+                        ctx.arc(nx + Math.random() * 1600, -50 - Math.random() * 100 + Math.sin(frameCount * 0.05 + i) * 10, 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                drawLabel("INSECTICIDE-TREATED NET", camera.x, -100, camera.x + 50, -120);
+                ctx.restore();
+            }
+        }
+
+        function drawMosquito() {
+            ctx.save();
+            let mX = 150; // Pin fixed at injection site above capillary
+            let mY = zWorld.epiY - 150; // Hovering above skin
+            let rotation = 0;
+
+            if (currentScenarioKey === 'prevented') {
+                mX = camera.x + 150; // Follow camera for net scene
+                if (currentStageIndex === 0) {
+                    ctx.restore(); return;
+                } else if (currentStageIndex === 1) {
+                    mY = -150 + Math.sin(frameCount * 0.1) * 20;
+                } else if (currentStageIndex === 2) {
+                    mY = -150 - stageTimer * 2;
+                    mX += stageTimer * 3;
+                    rotation = stageTimer * 0.05;
+                } else {
+                    ctx.restore(); return;
+                }
+            } else if (currentScenarioKey === 'untreated' || currentScenarioKey === 'treated') {
+                if (currentStageIndex !== 0) { ctx.restore(); return; }
+                // Proboscis plunges deep into the dermis capillary!
+                mY = zWorld.capillary.y - 120 + Math.sin(frameCount * 0.2) * 2;
+            }
+
+            ctx.translate(mX, mY);
+            ctx.rotate(rotation);
+
+            // Mosquito Proboscis
+            ctx.fillStyle = '#94a3b8';
+            ctx.beginPath();
+            ctx.moveTo(-4, -200); ctx.lineTo(4, -200);
+            ctx.lineTo(1, 120); ctx.lineTo(-1, 120); // Extends 120px down to hit capillary
+            ctx.fill();
+
+            // Injection pool visual (Saliva)
+            if (currentStageIndex === 0 && currentScenarioKey !== 'prevented') {
+                ctx.fillStyle = 'rgba(103, 232, 249, 0.4)';
+                ctx.beginPath(); ctx.ellipse(0, 120, 15 + Math.sin(frameCount * 0.2) * 5, 8, 0, 0, Math.PI * 2); ctx.fill();
+            }
+
+            ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1;
+            for (let i = 0; i < 15; i++) {
+                ctx.beginPath(); ctx.moveTo(1, 50 + i * 4); ctx.lineTo(5, 52 + i * 4); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(-1, 50 + i * 4); ctx.lineTo(-5, 52 + i * 4); ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // -------------------------------------------------------------
+        // SCENARIOS & STAGES LOGIC
+        // -------------------------------------------------------------
+
+        const scenarios = {
+            untreated: {
+                title: "Path A: Untreated",
+                stages: [
+                    { title: "1. The Bite", desc: "Mosquito proboscis pierces the epidermis and dermis to find a tiny capillary tube. It injects saliva containing Sporozoites directly inside.", fact: "The saliva stops blood from clotting.", targetCam: { x: 100, y: 50, z: 1.8 }, duration: 400, onEnter: () => { initSimulation(); for (let i = 0; i < 15; i++) parasites.push(new Parasite('sporozoite', 150, zWorld.capillary.y + 18)); } },
+                    { title: "2. Tubular Travel", desc: "Sporozoites are swept down the capillary, into a connecting venule, and finally into the deep main bloodstream.", fact: "They must travel to the liver quickly.", targetCam: { x: 350, y: 250, z: 1.2 }, duration: 400, onEnter: () => { if (parasites.length === 0) initSimulation(); } },
+                    { title: "3. Liver Infection", desc: "Parasites multiply inside liver cells silently.", fact: "One sporozoite creates 10,000+ merozoites.", targetCam: { x: zWorld.liver.x, y: zWorld.liver.y, z: 1.2 }, duration: 500 },
+                    { title: "4. Liver Burst", desc: "Liver cells burst, releasing Merozoites.", fact: "This stage is asymptomatic.", targetCam: { x: zWorld.liver.x, y: zWorld.liver.y, z: 1.5 }, duration: 400, onEnter: () => { parasites = []; for (let i = 0; i < 50; i++) parasites.push(new Parasite('merozoite', zWorld.liver.x, zWorld.liver.y)); } },
+                    { title: "5. Blood Invasion", desc: "Merozoites enter Red Blood Cells in the main vein.", fact: "They form 'rings' inside cells.", targetCam: { x: 400, y: zWorld.mainVessel.y + 100, z: 2.0 }, duration: 600, onEnter: () => { patient.temp = 38.5; patient.status = "Feverish"; patient.symptoms = "Chills, headache, muscle ache."; parasites = []; let targets = rbcs.filter(r => r.vessel === 'main').slice(0, 15); targets.forEach(r => { r.state = 'infected'; r.infectionProgress = 0; }); } },
+                    { title: "6. Blood Burst", desc: "Infected RBCs burst. Fever spikes.", fact: "Synchronized bursting causes cyclical fevers.", targetCam: { x: 400, y: zWorld.mainVessel.y + 100, z: 2.0 }, duration: 500, onEnter: () => { patient.temp = 40.2; patient.status = "Severe"; patient.symptoms = "High fever, sweating, severe fatigue."; rbcs.forEach(r => { if (r.state === 'infected') r.infectionProgress = 0.95; }); } },
+                    { title: "7. Cytoadherence", desc: "Infected cells stick to the walls of the blood vessel tube, blocking blood flow.", fact: "This causes severe Complications.", targetCam: { x: 500, y: zWorld.mainVessel.y + 50, z: 2.5 }, duration: 600, onEnter: () => { patient.temp = 41.0; patient.status = "Critical"; patient.symptoms = "Organ failure risk, confusion."; rbcs.forEach(r => { if (r.state === 'infected' || Math.random() < 0.1) r.state = 'sticky'; }); } },
+                    { title: "8. Transmission", desc: "Gametocytes form. Another mosquito bites and takes them up.", fact: "The cycle begins again.", targetCam: { x: 400, y: zWorld.mainVessel.y + 100, z: 1.5 }, duration: 600, onEnter: () => { for (let i = 0; i < 5; i++) parasites.push(new Parasite('gametocyte', 200 + i * 50, zWorld.mainVessel.y + 80)); } }
+                ]
+            },
+            treated: {
+                title: "Path B: Treated",
+                stages: [
+                    { title: "1. The Bite", desc: "Mosquito injects Sporozoites into the dermal capillary tube.", fact: "Same initial physical infection.", targetCam: { x: 100, y: 50, z: 1.8 }, duration: 400, onEnter: () => { initSimulation(); for (let i = 0; i < 15; i++) parasites.push(new Parasite('sporozoite', 150, zWorld.capillary.y + 18)); } },
+                    { title: "2. Liver Infection", desc: "Parasites multiply in liver.", fact: "Patient feels fine so far.", targetCam: { x: zWorld.liver.x, y: zWorld.liver.y, z: 1.2 }, duration: 400 },
+                    { title: "3. Symptoms Begin", desc: "Merozoites enter main blood vein. Fever starts.", fact: "Patient seeks medical help immediately.", targetCam: { x: 400, y: zWorld.mainVessel.y + 100, z: 2.0 }, duration: 500, onEnter: () => { patient.temp = 38.5; patient.status = "Sick"; patient.symptoms = "Fever. Visiting clinic."; let targets = rbcs.filter(r => r.vessel === 'main').slice(0, 10); targets.forEach(r => { r.state = 'infected'; r.infectionProgress = 0.5; }); } },
+                    {
+                        title: "4. ACT Medication", desc: "Patient takes Artemisinin Medication.", fact: "Drugs rapidly destroy all active parasites.", targetCam: { x: 400, y: zWorld.mainVessel.y + 100, z: 2.0 }, duration: 600, onEnter: () => {
+                            patient.status = "Treated"; patient.symptoms = "Medicine taken. Resting.";
+                            rbcs.forEach(r => { if (r.state === 'infected') r.state = 'healing'; });
+                            parasites.forEach(p => p.active = false);
+                            for (let i = 0; i < 60; i++) medicineParticles.push(new MedicineParticle(camera.x - width / 2 - Math.random() * 1200, zWorld.mainVessel.y + 20 + Math.random() * 120));
+                        }
+                    },
+                    { title: "5. Immune Cleanup", desc: "White Blood Cells clear out the dead debris.", fact: "Macrophages safely remove the waste.", targetCam: { x: 500, y: zWorld.mainVessel.y + 100, z: 1.8 }, duration: 400, onEnter: () => { patient.temp = 37.5; } },
+                    { title: "6. Recovery", desc: "Parasites fully cleared. Patient recovers.", fact: "Early treatment prevents severe disease.", targetCam: { x: 400, y: zWorld.mainVessel.y + 100, z: 1.5 }, duration: 400, onEnter: () => { patient.temp = 37.0; patient.status = "Recovered"; patient.symptoms = "Feeling better. No fever."; parasites = []; } }
+                ]
+            },
+            prevented: {
+                title: "Path C: Prevented",
+                stages: [
+                    { title: "1. Bed Net Setup", desc: "Human sleeps under an Insecticide-Treated Net (ITN).", fact: "ITNs are the most effective prevention method.", targetCam: { x: 0, y: -100, z: 1.5 }, duration: 400, onEnter: () => { initSimulation(); } },
+                    { title: "2. Mosquito Attack", desc: "Mosquito attempts to bite but is physically blocked by the net.", fact: "The net provides an impenetrable physical barrier.", targetCam: { x: 0, y: -100, z: 2.0 }, duration: 400 },
+                    { title: "3. Insecticide Action", desc: "Chemicals on the net repel and kill the mosquito.", fact: "This protects both the sleeper and the community.", targetCam: { x: 0, y: -100, z: 2.0 }, duration: 400 },
+                    { title: "4. Safe & Sound", desc: "Human remains completely healthy.", fact: "No infection occurs. Prevention is better than cure.", targetCam: { x: 0, y: -100, z: 1.2 }, duration: 400, onEnter: () => { patient.temp = 37.0; patient.status = "Healthy"; } }
+                ]
+            }
+        };
+
+        function setScenario(key) {
+            currentScenarioKey = key;
+            currentStageIndex = 0;
+            stageTimer = 0;
+            isPaused = false;
+            isWaitingForNext = false;
+
+            ['untreated', 'treated', 'prevented'].forEach(k => {
+                let btn = document.getElementById(`btn-${k}`);
+                if (k === key) {
+                    btn.classList.replace('bg-slate-800', 'bg-blue-600');
+                    btn.classList.add('shadow-[0_0_15px_rgba(37,99,235,0.5)]');
+                    btn.classList.remove('text-slate-300', 'hover:bg-slate-700');
+                } else {
+                    btn.classList.replace('bg-blue-600', 'bg-slate-800');
+                    btn.classList.replace('bg-red-600', 'bg-slate-800');
+                    btn.classList.remove('shadow-[0_0_15px_rgba(37,99,235,0.5)]', 'shadow-[0_0_15px_rgba(220,38,38,0.5)]');
+                    btn.classList.add('text-slate-300', 'hover:bg-slate-700');
+                }
+            });
+            if (key === 'untreated') document.getElementById('btn-untreated').classList.replace('bg-blue-600', 'bg-red-600');
+
+            patient = { temp: 37.0, status: 'Healthy', symptoms: 'None.' };
+
+            updateStageDropdown();
+            initSimulation();
+            updateDashboard();
+            applyStageLogic();
+        }
+
+        function updateStageDropdown() {
+            const select = document.getElementById('stageSelect');
+            select.innerHTML = '';
+            scenarios[currentScenarioKey].stages.forEach((stage, idx) => {
+                let opt = document.createElement('option');
+                opt.value = idx;
+                opt.innerText = `${idx + 1}. ${stage.title}`;
+                select.appendChild(opt);
+            });
+            select.value = currentStageIndex;
+        }
+
+        function jumpToStage(index) {
+            currentStageIndex = parseInt(index);
+            stageTimer = 0;
+            isWaitingForNext = false;
+            document.getElementById('timerDisplay').classList.add('hidden');
+            applyStageLogic();
+            updateDashboard();
+        }
+
+        function updateDashboard() {
+            const stage = scenarios[currentScenarioKey].stages[currentStageIndex];
+
+            document.getElementById('ui-stage-title').innerText = stage.title;
+            document.getElementById('ui-stage-desc').innerText = stage.desc;
+            document.getElementById('ui-science-fact').innerText = stage.fact;
+
+            document.getElementById('ui-temp').innerHTML = `${patient.temp.toFixed(1)}<span class="text-lg text-slate-500">°C</span>`;
+            document.getElementById('ui-status').innerText = patient.status;
+            document.getElementById('ui-symptoms').innerText = patient.symptoms;
+
+            let color = patient.temp > 38 ? 'text-red-400' : 'text-emerald-400';
+            document.getElementById('ui-status').className = `text-lg font-bold mt-1 ${color}`;
+
+            const overlay = document.getElementById('feverOverlay');
+            if (patient.temp > 38.0) overlay.classList.add('fever-active');
+            else overlay.classList.remove('fever-active');
+
+            document.getElementById('stageSelect').value = currentStageIndex;
+
+            let progressPct = Math.min((stageTimer / stage.duration) * 100, 100);
+            document.getElementById('progressBar').style.width = `${progressPct}%`;
+        }
+
+        function applyStageLogic() {
+            const stage = scenarios[currentScenarioKey].stages[currentStageIndex];
+            if (stage.onEnter) stage.onEnter();
+
+            camera.targetX = stage.targetCam.x;
+            camera.targetY = stage.targetCam.y;
+            camera.targetZoom = stage.targetCam.z;
+        }
+
+        function prevStage() {
+            if (currentStageIndex > 0) {
+                jumpToStage(currentStageIndex - 1);
+            }
+        }
+
+        function nextStage() {
+            const maxStages = scenarios[currentScenarioKey].stages.length;
+            if (currentStageIndex < maxStages - 1) {
+                jumpToStage(currentStageIndex + 1);
+            } else {
+                setScenario(currentScenarioKey);
+            }
+        }
+
+        function togglePause() {
+            isPaused = !isPaused;
+            if (isPaused) {
+                document.getElementById('icon-pause').classList.add('hidden');
+                document.getElementById('icon-play').classList.remove('hidden');
+            } else {
+                document.getElementById('icon-play').classList.add('hidden');
+                document.getElementById('icon-pause').classList.remove('hidden');
+            }
+        }
+
+        // -------------------------------------------------------------
+        // MAIN GAME LOOP
+        // -------------------------------------------------------------
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, width, height);
+
+            camera.x += (camera.targetX - camera.x) * 0.05;
+            camera.y += (camera.targetY - camera.y) * 0.05;
+            camera.zoom += (camera.targetZoom - camera.zoom) * 0.05;
+
+            ctx.save();
+            ctx.translate(width / 2, height / 2);
+            ctx.scale(camera.zoom, camera.zoom);
+            ctx.translate(-camera.x, -camera.y);
+
+            drawWorldBackground();
+            drawMosquito();
+
+            if (!isPaused) {
+                rbcs.forEach(r => r.update());
+                wbcs.forEach(w => w.update());
+                parasites.forEach(p => p.update());
+                if (typeof medicineParticles !== 'undefined') {
+                    medicineParticles.forEach(m => m.update());
+                    medicineParticles = medicineParticles.filter(m => m.active);
+                }
+                frameCount++;
+            }
+
+            rbcs.forEach(r => r.draw(ctx));
+            wbcs.forEach(w => w.draw(ctx));
+            parasites.forEach(p => p.draw(ctx));
+            if (typeof medicineParticles !== 'undefined') {
+                medicineParticles.forEach(m => m.draw(ctx));
+            }
+
+            ctx.restore();
+
+            if (!isPaused) {
+                const stage = scenarios[currentScenarioKey].stages[currentStageIndex];
+
+                if (!isWaitingForNext) {
+                    stageTimer++;
+                    let progressPct = Math.min((stageTimer / stage.duration) * 100, 100);
+                    document.getElementById('progressBar').style.width = `${progressPct}%`;
+
+                    if (stageTimer >= stage.duration) {
+                        const maxStages = scenarios[currentScenarioKey].stages.length;
+                        if (currentStageIndex < maxStages - 1) {
+                            isWaitingForNext = true;
+                            countdownValue = 5;
+                            document.getElementById('timerDisplay').classList.remove('hidden');
+                            document.getElementById('timerSeconds').innerText = countdownValue;
+                        } else {
+                            setScenario(currentScenarioKey);
+                        }
+                    }
+                } else {
+                    if (frameCount % 60 === 0) {
+                        countdownValue--;
+                        document.getElementById('timerSeconds').innerText = countdownValue;
+                        if (countdownValue <= 0) {
+                            nextStage();
+                        }
+                    }
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start
+        setScenario('untreated');
+        gameLoop();
+
+    </script>
+</body>
+
+</html>
